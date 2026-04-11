@@ -1,0 +1,240 @@
+# coding:utf-8
+"""
+Inference script for single-class semantic edge detection.
+Supports CASENet, DFF, and Top_Down models.
+Outputs probability maps (0-1) multiplied by 255 to get 0-255 values.
+"""
+import argparse
+import os
+import sys
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import numpy as np
+import cv2
+import tqdm
+
+# Add project directory to path
+project_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.chdir(project_dir)
+sys.path.append(project_dir)
+
+
+def build_model(args, feat_chans):
+    """Build edge detection model"""
+    if args.model_name == "casenet":
+        from models.casenet_single import build_casenet_single_class
+        model = build_casenet_single_class(nclasses=1, feat_chans=feat_chans)
+    elif args.model_name == "dff":
+        from models.dff_single import build_dff_single
+        model = build_dff_single(nclasses=1, feat_chans=feat_chans)
+    elif args.model_name == "top_down":
+        from models.topdown_single import build_topdown_single
+        model = build_topdown_single(nclasses=1, feat_chans=feat_chans, inter_channel=256)
+    else:
+        raise ValueError(f"Unknown model: {args.model_name}")
+    
+    model = torch.nn.DataParallel(model).to(args.device)
+    return model
+
+
+def run_forward(args, images, extractor, model):
+    """Run forward pass"""
+    if args.backbone == "resnet101":
+        res1, res2, res3, res4, res5 = extractor(images)
+    else:
+        res1 = None
+        res2, res3, res4, res5 = extractor(images)
+    
+    pred_edge = model(images, res1, res2, res3, res4, res5)
+    return pred_edge
+
+
+def load_image(img_path, mean_value=(104.008, 116.669, 122.675)):
+    """Load and preprocess image"""
+    image = cv2.imread(img_path).astype(np.float32)
+    if image is None:
+        raise ValueError(f"Cannot read image: {img_path}")
+    
+    # Subtract mean (BGR format)
+    image -= np.array(mean_value)
+    
+    # Convert to tensor (C, H, W)
+    image = image.transpose((2, 0, 1))
+    image = torch.from_numpy(image).unsqueeze(0)  # (1, 3, H, W)
+    
+    return image
+
+
+def save_edge_prediction(pred_edge, img_info, output_path, scale_factor=255.0):
+    """
+    Save edge prediction.
+    
+    Args:
+        pred_edge: Edge prediction tensor (1, 1, H, W) with values in [0, 1]
+        img_info: Image info dict with 'orig_size'
+        output_path: Output file path
+        scale_factor: Factor to multiply (default 255 to get 0-255 range)
+    """
+    # Get original size
+    orig_h, orig_w = img_info['orig_size']
+    
+    # Convert to numpy and resize to original size
+    pred = pred_edge[0, 0].cpu().numpy()  # (H, W)
+    pred = cv2.resize(pred, (orig_w, orig_h), interpolation=cv2.INTER_LINEAR)
+    
+    # Scale to 0-255 range
+    pred_scaled = pred * scale_factor
+    pred_scaled = np.clip(pred_scaled, 0, 255)
+    
+    # Convert to uint8
+    pred_uint8 = pred_scaled.astype(np.uint8)
+    
+    # Save as grayscale image
+    cv2.imwrite(output_path, pred_uint8)
+    print(f"Saved edge prediction to: {output_path}")
+
+
+def predict_image(args, extractor, model, img_path, output_path):
+    """Predict edge for a single image"""
+    # Load image
+    image = load_image(img_path, mean_value=args.mean_value)
+    image = image.to(args.device)
+    
+    # Get original size
+    _, _, h, w = image.shape
+    img_info = {'orig_size': (h, w)}
+    
+    # Run inference
+    with torch.no_grad():
+        pred_edge = run_forward(args, image, extractor, model)
+        
+        # Apply sigmoid if not already applied in model
+        if not args.no_sigmoid:
+            pred_edge = torch.sigmoid(pred_edge)
+    
+    # Save prediction
+    save_edge_prediction(pred_edge, img_info, output_path, scale_factor=255.0)
+
+
+def predict_dataset(args, extractor, model, flist_path, output_dir):
+    """Predict edges for all images in file list"""
+    # Create output directory
+    os.makedirs(output_dir, exist_ok=True)
+    
+    # Read file list
+    with open(flist_path, 'r') as f:
+        content = f.read().strip()
+        
+    # Parse file list (same format as training)
+    imlist = []
+    if content.startswith('['):
+        import json
+        try:
+            data = json.loads(content.replace('\t', '').replace('\n', ','))
+            for item in data:
+                if len(item) >= 1:
+                    impath = item[0].strip('../')
+                    imlist.append(impath)
+        except:
+            pass
+    
+    if len(imlist) == 0:
+        with open(flist_path, 'r') as f:
+            for line in f.readlines():
+                parts = line.strip().split()
+                if len(parts) >= 1:
+                    imlist.append(parts[0].strip('../'))
+    
+    # Process each image
+    for img_path_rel in tqdm.tqdm(imlist, desc="Processing images"):
+        # Construct full path
+        if not os.path.isabs(img_path_rel):
+            img_path = os.path.join(args.root_dir, img_path_rel)
+        else:
+            img_path = img_path_rel
+        
+        if not os.path.exists(img_path):
+            print(f"Warning: Image not found: {img_path}")
+            continue
+        
+        # Generate output path
+        img_name = os.path.basename(img_path_rel)
+        name_without_ext = os.path.splitext(img_name)[0]
+        output_path = os.path.join(output_dir, f"{name_without_ext}_edge.png")
+        
+        # Predict
+        try:
+            predict_image(args, extractor, model, img_path, output_path)
+        except Exception as e:
+            print(f"Error processing {img_path}: {e}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Inference for single-class edge detection")
+    
+    # Model parameters
+    parser.add_argument('--model_name', type=str, default='casenet',
+                       choices=['casenet', 'dff', 'top_down'],
+                       help='Model architecture')
+    parser.add_argument('--backbone', type=str, default='convnext',
+                       help='Backbone network')
+    parser.add_argument('--device', type=str, default='cuda:0')
+    
+    # Input/output
+    parser.add_argument('--root_dir', type=str, default='/path/to/dataset',
+                       help='Root directory of dataset')
+    parser.add_argument('--image', type=str, default=None,
+                       help='Single image path for inference')
+    parser.add_argument('--flist', type=str, default=None,
+                       help='File list for batch inference')
+    parser.add_argument('--output', type=str, required=True,
+                       help='Output path (file for single image, dir for batch)')
+    
+    # Checkpoint
+    parser.add_argument('--checkpoint', type=str, required=True,
+                       help='Model checkpoint path')
+    
+    # Preprocessing
+    parser.add_argument('--mean_value', type=tuple, default=(104.008, 116.669, 122.675),
+                       help='Mean values for preprocessing (BGR)')
+    parser.add_argument('--no_sigmoid', action='store_true',
+                       help='Skip sigmoid activation (if already applied in model)')
+    
+    args = parser.parse_args()
+    
+    # Validate inputs
+    if args.image is None and args.flist is None:
+        raise ValueError("Either --image or --flist must be provided")
+    if args.image is not None and args.flist is not None:
+        raise ValueError("Cannot provide both --image and --flist")
+    
+    # Build model
+    from sedtools.components.buildExtractor import build_extractor
+    extractor, feat_chans = build_extractor(args)
+    model = build_model(args, feat_chans)
+    
+    # Load checkpoint
+    print(f"Loading checkpoint from: {args.checkpoint}")
+    checkpoint = torch.load(args.checkpoint, map_location=args.device)
+    
+    if 'model' in checkpoint:
+        model.load_state_dict(checkpoint['model'])
+    else:
+        model.load_state_dict(checkpoint)
+    
+    # Set to eval mode
+    extractor.eval()
+    model.eval()
+    
+    # Run inference
+    if args.image:
+        predict_image(args, extractor, model, args.image, args.output)
+    elif args.flist:
+        predict_dataset(args, extractor, model, args.flist, args.output)
+    
+    print("Inference completed!")
+
+
+if __name__ == '__main__':
+    main()
