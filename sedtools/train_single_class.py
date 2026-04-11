@@ -68,13 +68,23 @@ def build_optimizer_and_scheduler(args, extractor, model):
             group_params, extractor, base_lr=args.base_lr, weight_decay=0.01
         )
     
-    # Add model parameters
+    # Add model (decoder) parameters with lr_scale
     for name, param in model.named_parameters():
         if param.requires_grad:
             if 'bias' in name:
-                group_params.append({'params': param, 'lr': args.base_lr * 2, 'weight_decay': 0.0})
+                group_params.append({
+                    'params': param, 
+                    'lr': args.base_lr * 2, 
+                    'weight_decay': 0.0,
+                    'lr_scale': 2.0  # Add lr_scale for decoder bias
+                })
             else:
-                group_params.append({'params': param, 'lr': args.base_lr, 'weight_decay': 0.01})
+                group_params.append({
+                    'params': param, 
+                    'lr': args.base_lr, 
+                    'weight_decay': 0.01,
+                    'lr_scale': 1.0  # Add lr_scale for decoder weights
+                })
     
     from torch.optim import AdamW
     optimizer = AdamW(
