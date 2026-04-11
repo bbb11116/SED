@@ -21,7 +21,8 @@ class BinaryEdgeLoss(nn.Module):
     def __init__(self, pos_weight=10.0):
         super(BinaryEdgeLoss, self).__init__()
         self.pos_weight = pos_weight
-        self.bce_loss = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([pos_weight]))
+        # Don't register pos_weight as a buffer, we'll create it on the fly in forward
+        self.bce_loss = nn.BCEWithLogitsLoss(reduction='mean')
     
     def forward(self, pred, target):
         """
@@ -37,8 +38,11 @@ class BinaryEdgeLoss(nn.Module):
         # Ensure target is float and in [0, 1]
         target = target.float()
         
-        # Compute loss
-        loss = self.bce_loss(pred, target)
+        # Create pos_weight on the same device as pred
+        pos_weight = torch.tensor([self.pos_weight], dtype=pred.dtype, device=pred.device)
+        
+        # Compute loss with pos_weight on correct device
+        loss = F.binary_cross_entropy_with_logits(pred, target, pos_weight=pos_weight)
         
         return loss
 
@@ -144,8 +148,13 @@ class OHEMBCELoss(nn.Module):
         pred_sigmoid = torch.sigmoid(pred)
         target_float = target.float()
         
-        # Compute per-pixel loss
-        pixel_loss = self.bce_loss(pred, target_float).squeeze(1)
+        # Create pos_weight on the same device as pred
+        pos_weight = torch.tensor([self.pos_weight], dtype=pred.dtype, device=pred.device)
+        
+        # Compute per-pixel loss with proper device handling
+        pixel_loss = F.binary_cross_entropy_with_logits(pred, target_float, 
+                                                         pos_weight=pos_weight, 
+                                                         reduction='none').squeeze(1)
         
         # Create weight map
         with torch.no_grad():
