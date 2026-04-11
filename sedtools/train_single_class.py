@@ -163,7 +163,7 @@ def train_epoch(args, extractor, model, dataloader, optimizer, scheduler, criter
         scheduler.step(cur_iter)
         
         # Logging
-        pbar.set_description(f"Iter {cur_iter}, Loss: {loss.item():.4f}, LR: {scheduler.get_last_lr()[0]:.6f}")
+        pbar.set_description(f"Iter {cur_iter}, Loss: {loss.item():.4f}, LR: {scheduler.cur_lr:.6f}")
         
         cur_iter += 1
         if cur_iter > args.num_iters:
