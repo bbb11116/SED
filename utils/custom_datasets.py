@@ -183,6 +183,12 @@ class CustomEdgeDataset(Dataset):
         # Edge is the same as gt for single class
         edge = gt[0]  # (H, W)
         
+        # Ensure arrays are contiguous in memory (fix negative strides issue)
+        image = np.ascontiguousarray(image)
+        gt = np.ascontiguousarray(gt)
+        seg = np.ascontiguousarray(seg)
+        edge = np.ascontiguousarray(edge)
+        
         # Convert to torch tensors
         image = torch.from_numpy(image)
         gt = torch.from_numpy(gt)
