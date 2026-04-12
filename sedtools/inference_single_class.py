@@ -105,8 +105,14 @@ def save_edge_prediction(pred_edge, img_info, output_path, scale_factor=255.0):
     print(f"Saved edge prediction to: {output_path}")
 
 
-def predict_image(args, extractor, model, img_path, output_path):
-    """Predict edge for a single image"""
+def predict_image_tile(args, extractor, model, img_path, output_path, tile_size=512, overlap=64):
+    """
+    Predict edge for a single image using tiled inference to save memory.
+    
+    Args:
+        tile_size: Size of each tile (should match training crop_size)
+        overlap: Overlap between tiles for seamless blending
+    """
     # Load image
     image = load_image(img_path, mean_value=args.mean_value)
     
@@ -114,22 +120,107 @@ def predict_image(args, extractor, model, img_path, output_path):
     _, _, h, w = image.shape
     img_info = {'orig_size': (h, w)}
     
-    # Move to device and run inference
+    # If image is smaller than tile_size, use direct inference
+    if h <= tile_size and w <= tile_size:
+        image = image.to(args.device)
+        
+        with torch.no_grad():
+            pred_edge = run_forward(args, image, extractor, model)
+            if not args.no_sigmoid:
+                pred_edge = torch.sigmoid(pred_edge)
+        
+        save_edge_prediction(pred_edge, img_info, output_path, scale_factor=255.0)
+        del image, pred_edge
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        return
+    
+    # Tiled inference for large images
+    print(f"Using tiled inference: tile_size={tile_size}, overlap={overlap}")
+    
+    # Move image to device
     image = image.to(args.device)
     
-    # Run inference
+    # Create output buffer
+    output_map = np.zeros((h, w), dtype=np.float32)
+    weight_map = np.zeros((h, w), dtype=np.float32)
+    
+    # Create weighting function for smooth blending (linear ramp at edges)
+    def create_weight(tile_h, tile_w, overlap):
+        weight = np.ones((tile_h, tile_w), dtype=np.float32)
+        # Horizontal blend
+        if overlap > 0:
+            ramp = np.linspace(0, 1, overlap)
+            weight[:, :overlap] *= ramp[np.newaxis, :]
+            weight[:, -overlap:] *= ramp[::-1][np.newaxis, :]
+            # Vertical blend
+            weight[:overlap, :] *= ramp[:, np.newaxis]
+            weight[-overlap:, :] *= ramp[::-1][:, np.newaxis]
+        return weight
+    
+    # Calculate tile positions
+    stride = tile_size - overlap
+    
     with torch.no_grad():
-        pred_edge = run_forward(args, image, extractor, model)
-        
-        # Apply sigmoid if not already applied in model
-        if not args.no_sigmoid:
-            pred_edge = torch.sigmoid(pred_edge)
+        for y in range(0, h, stride):
+            for x in range(0, w, stride):
+                # Calculate tile boundaries
+                y1, y2 = y, min(y + tile_size, h)
+                x1, x2 = x, min(x + tile_size, w)
+                
+                # Adjust start position if tile would go out of bounds
+                if y2 - y1 < tile_size:
+                    y1 = max(0, y2 - tile_size)
+                if x2 - x1 < tile_size:
+                    x1 = max(0, x2 - tile_size)
+                
+                # Extract tile
+                tile = image[:, :, y1:y2, x1:x2]
+                tile_h, tile_w = tile.shape[2], tile.shape[3]
+                
+                # Run inference on tile
+                if args.fp16:
+                    with torch.autocast(device_type='cuda', dtype=torch.float16):
+                        pred = run_forward(args, tile, extractor, model)
+                        if not args.no_sigmoid:
+                            pred = torch.sigmoid(pred)
+                else:
+                    pred = run_forward(args, tile, extractor, model)
+                    if not args.no_sigmoid:
+                        pred = torch.sigmoid(pred)
+                
+                # Convert to numpy and get weight map
+                pred_np = pred[0, 0].cpu().numpy()
+                weight = create_weight(tile_h, tile_w, overlap)
+                
+                # Accumulate prediction and weights
+                output_map[y1:y2, x1:x2] += pred_np * weight
+                weight_map[y1:y2, x1:x2] += weight
+                
+                # Clear memory
+                del tile, pred, pred_np
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            
+            # Print progress
+            progress = min(y + stride, h) / h * 100
+            print(f"Tiled inference progress: {progress:.1f}%")
     
-    # Save prediction
-    save_edge_prediction(pred_edge, img_info, output_path, scale_factor=255.0)
+    # Normalize by accumulated weights
+    output_map = output_map / (weight_map + 1e-8)
     
-    # Clear cache to free memory
-    del image, pred_edge
+    # Resize to original size (in case of padding)
+    output_map = cv2.resize(output_map, (w, h), interpolation=cv2.INTER_LINEAR)
+    
+    # Scale to 0-255 range
+    output_map = np.clip(output_map * 255.0, 0, 255).astype(np.uint8)
+    
+    # Save result
+    cv2.imwrite(output_path, output_map)
+    print(f"Saved edge prediction to: {output_path}")
+    
+    # Clean up
+    del image, output_map, weight_map
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
@@ -182,7 +273,8 @@ def predict_dataset(args, extractor, model, flist_path, output_dir):
         
         # Predict
         try:
-            predict_image(args, extractor, model, img_path, output_path)
+            predict_image_tile(args, extractor, model, img_path, output_path,
+                              tile_size=args.tile_size, overlap=args.tile_overlap)
         except Exception as e:
             print(f"Error processing {img_path}: {e}")
 
@@ -219,7 +311,8 @@ def predict_folder(args, extractor, model, input_folder, output_dir):
         
         # Predict
         try:
-            predict_image(args, extractor, model, img_path, output_path)
+            predict_image_tile(args, extractor, model, img_path, output_path,
+                              tile_size=args.tile_size, overlap=args.tile_overlap)
         except Exception as e:
             print(f"Error processing {img_path}: {e}")
 
@@ -258,6 +351,12 @@ def main():
                        help='Skip sigmoid activation (if already applied in model)')
     parser.add_argument('--fp16', action='store_true',
                        help='Use mixed precision (FP16) for inference to save memory')
+    parser.add_argument('--tile_size', type=int, default=512,
+                       help='Tile size for tiled inference (should match training crop_size)')
+    parser.add_argument('--tile_overlap', type=int, default=64,
+                       help='Overlap between tiles for seamless blending')
+    parser.add_argument('--use_tiled', action='store_true',
+                       help='Always use tiled inference even for small images')
     
     args = parser.parse_args()
     
@@ -289,7 +388,8 @@ def main():
     
     # Run inference
     if args.image:
-        predict_image(args, extractor, model, args.image, args.output)
+        predict_image_tile(args, extractor, model, args.image, args.output, 
+                          tile_size=args.tile_size, overlap=args.tile_overlap)
     elif args.flist:
         predict_dataset(args, extractor, model, args.flist, args.output)
     elif args.folder:

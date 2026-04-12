@@ -1,1 +1,17 @@
-Nothing should be ignored based on the provided file changes. The only modified file is a Python source file (`sedtools/inference_single_class.py`), which should not be added to .gitignore.
+```
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Logs and temp files
+*.log
+*.tmp
+*.swp
+
+# Environment
+.env
+.env.local
+.env.*
+```
