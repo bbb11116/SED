@@ -153,4 +153,9 @@ def build_dff_single(nclasses=1, feat_chans=None):
     Returns:
         model: DFFSingleClass model
     """
+    # 如果未提供特征通道数，使用默认值 (对应 ConvNeXt-Tiny: [96, 192, 384, 768])
+    if feat_chans is None:
+        print("Warning: feat_chans is None. Using default channels for ConvNeXt-Tiny: [96, 192, 384, 768]")
+        feat_chans = [96, 192, 384, 768]
+    
     return DFFSingleClass(nclass=nclasses, feat_chans=feat_chans)

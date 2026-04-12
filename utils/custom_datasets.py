@@ -149,10 +149,18 @@ class CustomEdgeDataset(Dataset):
         if labelpath and not os.path.isabs(labelpath):
             labelpath = os.path.join(self.root, labelpath)
         
-        # Load image
-        image = cv2.imread(impath).astype(np.float32)
+        # Load image - ensure it's 3-channel BGR
+        image = cv2.imread(impath, cv2.IMREAD_COLOR).astype(np.float32)
         if image is None:
             raise ValueError(f"Cannot read image: {impath}")
+        
+        # Ensure image has 3 channels
+        if len(image.shape) == 2:
+            # Grayscale image, convert to 3 channels
+            image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+        elif image.shape[2] == 4:
+            # RGBA image, convert to RGB (discard alpha channel)
+            image = cv2.cvtColor(image, cv2.COLOR_BGRA2BGR)
         
         height, width = image.shape[0], image.shape[1]
         
