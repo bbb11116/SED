@@ -170,6 +170,43 @@ def predict_dataset(args, extractor, model, flist_path, output_dir):
             print(f"Error processing {img_path}: {e}")
 
 
+def predict_folder(args, extractor, model, input_folder, output_dir):
+    """Predict edges for all images in a folder"""
+    # Create output directory
+    os.makedirs(output_dir, exist_ok=True)
+    
+    # Supported image extensions
+    supported_extensions = {'.jpg', '.jpeg', '.png', '.bmp', '.tif', '.tiff', '.webp'}
+    
+    # Get all image files in the folder
+    image_files = []
+    for filename in os.listdir(input_folder):
+        ext = os.path.splitext(filename)[1].lower()
+        if ext in supported_extensions:
+            image_files.append(filename)
+    
+    if len(image_files) == 0:
+        print(f"No image files found in folder: {input_folder}")
+        return
+    
+    print(f"Found {len(image_files)} images in folder: {input_folder}")
+    
+    # Process each image
+    for img_name in tqdm.tqdm(image_files, desc="Processing images"):
+        # Construct full path
+        img_path = os.path.join(input_folder, img_name)
+        
+        # Generate output path
+        name_without_ext = os.path.splitext(img_name)[0]
+        output_path = os.path.join(output_dir, f"{name_without_ext}_edge.png")
+        
+        # Predict
+        try:
+            predict_image(args, extractor, model, img_path, output_path)
+        except Exception as e:
+            print(f"Error processing {img_path}: {e}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Inference for single-class edge detection")
     
@@ -184,11 +221,13 @@ def main():
     # Input/output
     parser.add_argument('--root_dir', type=str, default='/path/to/dataset',
                        help='Root directory of dataset')
-    parser.add_argument('--image', type=str, default=r"D:\chens\Data\final_test\imgs",
+    parser.add_argument('--image', type=str, default=None,
                        help='Single image path for inference')
     parser.add_argument('--flist', type=str, default=None,
                        help='File list for batch inference')
-    parser.add_argument('--output', type=str, default=r"D:\chens\Data\final_test\top_down",
+    parser.add_argument('--folder', type=str, default=None,
+                       help='Folder containing images for batch inference')
+    parser.add_argument('--output', type=str, default=None,
                        help='Output path (file for single image, dir for batch)')
     
     # Checkpoint
@@ -204,10 +243,12 @@ def main():
     args = parser.parse_args()
     
     # Validate inputs
-    if args.image is None and args.flist is None:
-        raise ValueError("Either --image or --flist must be provided")
-    if args.image is not None and args.flist is not None:
-        raise ValueError("Cannot provide both --image and --flist")
+    if args.image is None and args.flist is None and args.folder is None:
+        raise ValueError("Either --image, --flist, or --folder must be provided")
+    if sum([args.image is not None, args.flist is not None, args.folder is not None]) > 1:
+        raise ValueError("Cannot provide more than one of --image, --flist, and --folder")
+    if args.output is None:
+        raise ValueError("--output must be provided")
     
     # Build model
     from sedtools.components.buildExtractor import build_extractor
@@ -232,6 +273,8 @@ def main():
         predict_image(args, extractor, model, args.image, args.output)
     elif args.flist:
         predict_dataset(args, extractor, model, args.flist, args.output)
+    elif args.folder:
+        predict_folder(args, extractor, model, args.folder, args.output)
     
     print("Inference completed!")
 
