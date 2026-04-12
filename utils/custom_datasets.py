@@ -24,6 +24,7 @@ class CustomEdgeDataset(Dataset):
     """
     def __init__(self, root, flist, crop_size=512, is_train=True):
         self.root = root
+        flist = os.path.join(root, flist)
         self.imlist = self.default_flist_reader(flist)
         self.crop_size = crop_size
         self.is_train = is_train
