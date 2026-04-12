@@ -215,9 +215,9 @@ def train(args):
     model = build_model(args, feat_chans)
     
     dataset_train, dataset_val = build_dataset(args)
-    loader_train = DataLoader(dataset_train, num_workers=args.num_workers,
+    loader_train = DataLoader(dataset_train, num_workers=0,
                               batch_size=args.batch_size, shuffle=True, drop_last=True)
-    loader_val = DataLoader(dataset_val, num_workers=args.num_workers,
+    loader_val = DataLoader(dataset_val, num_workers=0,
                             batch_size=args.batch_size, shuffle=False, drop_last=False)
     
     # Build loss function - BCE with class balancing for edge detection
