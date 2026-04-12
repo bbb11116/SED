@@ -174,25 +174,25 @@ def main():
     parser = argparse.ArgumentParser(description="Inference for single-class edge detection")
     
     # Model parameters
-    parser.add_argument('--model_name', type=str, default='casenet',
+    parser.add_argument('--model_name', type=str, default='top_down',
                        choices=['casenet', 'dff', 'top_down'],
                        help='Model architecture')
-    parser.add_argument('--backbone', type=str, default='convnext',
+    parser.add_argument('--backbone', type=str, default='resnet101',
                        help='Backbone network')
     parser.add_argument('--device', type=str, default='cuda:0')
     
     # Input/output
     parser.add_argument('--root_dir', type=str, default='/path/to/dataset',
                        help='Root directory of dataset')
-    parser.add_argument('--image', type=str, default=None,
+    parser.add_argument('--image', type=str, default=r"D:\chens\Data\final_test\imgs",
                        help='Single image path for inference')
     parser.add_argument('--flist', type=str, default=None,
                        help='File list for batch inference')
-    parser.add_argument('--output', type=str, required=True,
+    parser.add_argument('--output', type=str, default=r"D:\chens\Data\final_test\top_down",
                        help='Output path (file for single image, dir for batch)')
     
     # Checkpoint
-    parser.add_argument('--checkpoint', type=str, required=True,
+    parser.add_argument('--checkpoint', type=str, default=r"D:\chens\project\SED1\checkpoints\model_iter_45000.pth",
                        help='Model checkpoint path')
     
     # Preprocessing
