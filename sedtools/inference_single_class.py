@@ -226,30 +226,30 @@ def predict_folder(args, extractor, model, input_folder, output_dir):
 
 def main():
     parser = argparse.ArgumentParser(description="Inference for single-class edge detection")
-    
+
     # Model parameters
     parser.add_argument('--model_name', type=str, default='top_down',
-                       choices=['casenet', 'dff', 'top_down'],
-                       help='Model architecture')
+                        choices=['casenet', 'dff', 'top_down'],
+                        help='Model architecture')
     parser.add_argument('--backbone', type=str, default='resnet101',
-                       help='Backbone network')
+                        help='Backbone network')
     parser.add_argument('--device', type=str, default='cuda:0')
-    
+
     # Input/output
     parser.add_argument('--root_dir', type=str, default='/path/to/dataset',
-                       help='Root directory of dataset')
+                        help='Root directory of dataset')
     parser.add_argument('--image', type=str, default=None,
-                       help='Single image path for inference')
+                        help='Single image path for inference')
     parser.add_argument('--flist', type=str, default=None,
-                       help='File list for batch inference')
-    parser.add_argument('--folder', type=str, default=None,
-                       help='Folder containing images for batch inference')
-    parser.add_argument('--output', type=str, default=None,
-                       help='Output path (file for single image, dir for batch)')
-    
+                        help='File list for batch inference')
+    parser.add_argument('--folder', type=str, default=r"D:\chens\Data\final_test\imgs",
+                        help='Folder containing images for batch inference')
+    parser.add_argument('--output', type=str, default=r"D:\chens\Data\final_test\top_down",
+                        help='Output path (file for single image, dir for batch)')
+
     # Checkpoint
     parser.add_argument('--checkpoint', type=str, default=r"D:\chens\project\SED1\checkpoints\model_iter_45000.pth",
-                       help='Model checkpoint path')
+                        help='Model checkpoint path')
     
     # Preprocessing
     parser.add_argument('--mean_value', type=tuple, default=(104.008, 116.669, 122.675),
