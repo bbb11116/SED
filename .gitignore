@@ -1,1 +1,1 @@
-Nothing should be ignored based on the provided file changes. The only modified file is a Python source file (`sedtools/train_single_class.py`), which should not be ignored. No build artifacts, dependencies, or temporary files are present in the changes.
+Nothing should be ignored based on the provided file changes. The only modified file is a Python source file (`sedtools/inference_single_class.py`), which should not be added to .gitignore.
