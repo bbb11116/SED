@@ -33,4 +33,5 @@ class LrSchedulerWithWarmup:
             param_group['lr'] = cur_lr * (
                         self.base_lr * param_group['lr_scale'] - self.eta_min) + self.eta_min
 
-        return cur_lr * (self.base_lr - self.eta_min) + self.eta_min
+        self.cur_lr = cur_lr * (self.base_lr - self.eta_min) + self.eta_min
+        return self.cur_lr
