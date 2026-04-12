@@ -281,23 +281,23 @@ def main():
     parser = ArgumentParser(description="Train single-class edge detection model")
     
     # Dataset parameters
-    parser.add_argument('--root_dir', type=str, default='/path/to/dataset',
+    parser.add_argument('--root_dir', type=str, default=r'D:\chens\Data\data_ldi',
                        help='Root directory of dataset')
     parser.add_argument('--flist_train', type=str, default='image_train.lst',
                        help='Training file list')
-    parser.add_argument('--flist_val', type=str, default='image_val.lst',
+    parser.add_argument('--flist_val', type=str, default='image_test.lst',
                        help='Validation file list')
     
     # Model parameters
-    parser.add_argument('--model_name', type=str, default='casenet',
+    parser.add_argument('--model_name', type=str, default='top_down',
                        choices=['casenet', 'dff', 'top_down'],
                        help='Model architecture')
-    parser.add_argument('--backbone', type=str, default='convnext',
+    parser.add_argument('--backbone', type=str, default='resnet101',
                        help='Backbone network')
     
     # Training parameters
     parser.add_argument('--device', type=str, default='cuda:0')
-    parser.add_argument('--num_workers', type=int, default=8)
+    parser.add_argument('--num_workers', type=int, default=0)
     parser.add_argument('--num_iters', type=int, default=50000)
     parser.add_argument('--base_lr', type=float, default=1e-4)
     parser.add_argument('--crop_size', type=int, default=512)
@@ -310,7 +310,7 @@ def main():
                        help='Validation interval')
     parser.add_argument('--iters_save', type=int, default=5000,
                        help='Checkpoint saving interval')
-    parser.add_argument('--save_dir', type=str, default='save_disk/edge_detection')
+    parser.add_argument('--save_dir', type=str, default=r'D:\chens\project\SED1\checkpoints')
     parser.add_argument('--pre_model', type=str, default=None,
                        help='Pre-trained backbone checkpoint')
     parser.add_argument('--use_combined_loss', action='store_true',
@@ -338,3 +338,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+
