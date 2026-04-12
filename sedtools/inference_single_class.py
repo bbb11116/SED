@@ -40,13 +40,23 @@ def build_model(args, feat_chans):
 
 def run_forward(args, images, extractor, model):
     """Run forward pass"""
-    if args.backbone == "resnet101":
-        res1, res2, res3, res4, res5 = extractor(images)
+    if args.fp16:
+        with torch.autocast(device_type='cuda', dtype=torch.float16):
+            if args.backbone == "resnet101":
+                res1, res2, res3, res4, res5 = extractor(images)
+            else:
+                res1 = None
+                res2, res3, res4, res5 = extractor(images)
+            
+            pred_edge = model(images, res1, res2, res3, res4, res5)
     else:
-        res1 = None
-        res2, res3, res4, res5 = extractor(images)
-    
-    pred_edge = model(images, res1, res2, res3, res4, res5)
+        if args.backbone == "resnet101":
+            res1, res2, res3, res4, res5 = extractor(images)
+        else:
+            res1 = None
+            res2, res3, res4, res5 = extractor(images)
+        
+        pred_edge = model(images, res1, res2, res3, res4, res5)
     return pred_edge
 
 
@@ -99,11 +109,13 @@ def predict_image(args, extractor, model, img_path, output_path):
     """Predict edge for a single image"""
     # Load image
     image = load_image(img_path, mean_value=args.mean_value)
-    image = image.to(args.device)
     
     # Get original size
     _, _, h, w = image.shape
     img_info = {'orig_size': (h, w)}
+    
+    # Move to device and run inference
+    image = image.to(args.device)
     
     # Run inference
     with torch.no_grad():
@@ -115,6 +127,11 @@ def predict_image(args, extractor, model, img_path, output_path):
     
     # Save prediction
     save_edge_prediction(pred_edge, img_info, output_path, scale_factor=255.0)
+    
+    # Clear cache to free memory
+    del image, pred_edge
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
 
 def predict_dataset(args, extractor, model, flist_path, output_dir):
@@ -239,6 +256,8 @@ def main():
                        help='Mean values for preprocessing (BGR)')
     parser.add_argument('--no_sigmoid', action='store_true',
                        help='Skip sigmoid activation (if already applied in model)')
+    parser.add_argument('--fp16', action='store_true',
+                       help='Use mixed precision (FP16) for inference to save memory')
     
     args = parser.parse_args()
     
